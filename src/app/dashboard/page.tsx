@@ -179,7 +179,7 @@ export default function DashboardPage() {
         .not('status', 'in', '("Concluída","Cancelada")')
         .order('prazo', { ascending: true })
         .limit(10)
-      setTarefasDelegadas((delegadas ?? []) as TarefaDelegada[])
+      setTarefasDelegadas((delegadas ?? []) as Array<{ id: string; titulo: string; status: string; prioridade: string; prazo: string | null; setor: string | null }>)
 
       if (p?.role !== 'admin') return
       setIsAdmin(true)
