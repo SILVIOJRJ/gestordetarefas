@@ -58,18 +58,23 @@ export default function TarefasPage() {
   const [resumo, setResumo]             = useState<ResumoContratual | null>(null)
   const [autorNome, setAutorNome]       = useState('Usuário')
   const [isAdmin, setIsAdmin]           = useState(false)
+  const [meuId, setMeuId]               = useState<string | null>(null)
+
+  // Equipe interna cruzada com perfis
+  interface MembroEquipe { funcionario_id: string; nome: string; cargo: string | null; setor: string | null; perfil_id: string | null }
+  const [equipe, setEquipe] = useState<MembroEquipe[]>([])
 
   // Seleção em lote
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set())
   const [showLoteMenu, setShowLoteMenu] = useState(false)
-  const [loteResp, setLoteResp]         = useState('')
+  const [loteMembro, setLoteMembro]     = useState<MembroEquipe | null>(null)
   const [lotePrio, setLotePrio]         = useState<Prioridade | ''>('')
   const [salvandoLote, setSalvandoLote] = useState(false)
   const [msgLote, setMsgLote]           = useState<string | null>(null)
 
   // Form nova tarefa
   const [form, setForm] = useState({
-    titulo: '', setor: '' as Setor | '', responsavel: '',
+    titulo: '', setor: '' as Setor | '', responsavel: '', atribuido_para: null as string | null,
     prioridade: 'Média' as Prioridade, prazo: '', descricao: '', cliente_id: '',
   })
 
@@ -78,15 +83,36 @@ export default function TarefasPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (user?.email) setAutorNome(user.email)
       if (user) {
+        setMeuId(user.id)
         const { data: p } = await (supabase.from('perfis_usuarios') as any)
-          .select('role').eq('id', user.id).single()
+          .select('role, nome').eq('id', user.id).single()
         if (p?.role === 'admin') setIsAdmin(true)
+        if (p?.nome) setAutorNome(p.nome)
       }
+
+      const [{ data: cls }, { data: funcs }, { data: perfis }] = await Promise.all([
+        (supabase.from('clientes') as any).select('id, nome').order('nome'),
+        (supabase.from('funcionarios') as any).select('id, nome, cargo, setor, email').eq('ativo', true).order('nome'),
+        (supabase.from('perfis_usuarios') as any).select('id, email, funcionario_id').eq('ativo', true),
+      ])
+      setClientes((cls ?? []) as Array<{ id: string; nome: string }>)
+
+      const perfilPorEmail = new Map<string, string>(
+        (perfis ?? []).map((p: { id: string; email: string }) => [p.email?.toLowerCase(), p.id])
+      )
+      const perfilPorFuncId = new Map<string, string>(
+        (perfis ?? []).filter((p: { funcionario_id: string | null }) => p.funcionario_id)
+          .map((p: { id: string; funcionario_id: string }) => [p.funcionario_id, p.id])
+      )
+      setEquipe((funcs ?? []).map((f: { id: string; nome: string; cargo: string | null; setor: string | null; email: string | null }) => ({
+        funcionario_id: f.id,
+        nome:           f.nome,
+        cargo:          f.cargo,
+        setor:          f.setor,
+        perfil_id:      perfilPorFuncId.get(f.id) ?? (f.email ? perfilPorEmail.get(f.email.toLowerCase()) : undefined) ?? null,
+      })))
     }
     init()
-    ;(supabase.from('clientes') as any).select('id, nome').order('nome').then(({ data }: { data: Array<{ id: string; nome: string }> | null }) => {
-      setClientes(data ?? [])
-    })
   }, [])
 
   useEffect(() => {
@@ -128,21 +154,46 @@ export default function TarefasPage() {
 
   useEffect(() => { carregar() }, [carregar])
 
+  function selecionarMembroForm(funcionarioId: string) {
+    if (!funcionarioId) {
+      setForm(f => ({ ...f, responsavel: '', atribuido_para: null }))
+      return
+    }
+    const m = equipe.find(e => e.funcionario_id === funcionarioId)
+    if (!m) return
+    setForm(f => ({ ...f, responsavel: m.nome, atribuido_para: m.perfil_id ?? null }))
+  }
+
   async function handleCriar() {
     if (!form.titulo.trim()) { setErro('Título obrigatório.'); return }
     setSaving(true)
     setErro(null)
     try {
-      await criarTarefa({
-        titulo:      form.titulo.trim(),
-        setor:       (form.setor || null) as Setor | null,
-        responsavel: form.responsavel || null,
-        prioridade:  form.prioridade,
-        prazo:       form.prazo || null,
-        descricao:   form.descricao || null,
-        cliente_id:  form.cliente_id || null,
-      }, autorNome)
-      setForm({ titulo: '', setor: '', responsavel: '', prioridade: 'Média', prazo: '', descricao: '', cliente_id: '' })
+      const id = await criarTarefa({
+        titulo:         form.titulo.trim(),
+        setor:          (form.setor || null) as Setor | null,
+        responsavel:    form.responsavel || null,
+        atribuido_para: form.atribuido_para || null,
+        atribuido_por:  form.atribuido_para ? meuId : null,
+        atribuido_em:   form.atribuido_para ? new Date().toISOString() : null,
+        prioridade:     form.prioridade,
+        prazo:          form.prazo || null,
+        descricao:      form.descricao || null,
+        cliente_id:     form.cliente_id || null,
+      } as Parameters<typeof criarTarefa>[0], autorNome)
+      // Notifica responsável se tiver login e for diferente do criador
+      if (form.atribuido_para && form.atribuido_para !== meuId) {
+        const { criarNotificacao } = await import('@/services/notificacoes')
+        await criarNotificacao({
+          destinatario:    form.atribuido_para,
+          tipo:            'tarefa_delegada',
+          titulo:          `Nova tarefa: ${form.titulo.trim()}`,
+          corpo:           `Atribuída por ${autorNome}`,
+          referencia_tipo: 'tarefa',
+          referencia_id:   typeof id === 'string' ? id : undefined,
+        })
+      }
+      setForm({ titulo: '', setor: '', responsavel: '', atribuido_para: null, prioridade: 'Média', prazo: '', descricao: '', cliente_id: '' })
       setShowAdd(false)
       await carregar()
     } catch (e) {
@@ -181,23 +232,35 @@ export default function TarefasPage() {
 
   async function aplicarLote() {
     if (!selecionadas.size) return
-    if (!loteResp && !lotePrio) { setMsgLote('Escolha responsável ou prioridade para alterar.'); return }
+    if (!loteMembro && !lotePrio) { setMsgLote('Escolha responsável ou prioridade para alterar.'); return }
     setSalvandoLote(true)
     setMsgLote(null)
     try {
-      const updates: Record<string, string> = {}
-      if (loteResp.trim())  updates.responsavel = loteResp.trim()
-      if (lotePrio)         updates.prioridade  = lotePrio
+      const updates: Record<string, string | null> = {}
+      if (loteMembro) {
+        updates.responsavel    = loteMembro.nome
+        updates.atribuido_para = loteMembro.perfil_id ?? null
+      }
+      if (lotePrio) updates.prioridade = lotePrio
 
       const ids = Array.from(selecionadas)
-      const { error } = await (supabase.from('tarefas') as any)
-        .update(updates)
-        .in('id', ids)
-
+      const { error } = await (supabase.from('tarefas') as any).update(updates).in('id', ids)
       if (error) throw error
+
+      // Notifica responsável com login
+      if (loteMembro?.perfil_id && loteMembro.perfil_id !== meuId) {
+        const { criarNotificacao } = await import('@/services/notificacoes')
+        await criarNotificacao({
+          destinatario:    loteMembro.perfil_id,
+          tipo:            'tarefa_delegada',
+          titulo:          `${ids.length} tarefa${ids.length !== 1 ? 's' : ''} atribuída${ids.length !== 1 ? 's' : ''} a você`,
+          corpo:           `Por ${autorNome}`,
+        })
+      }
+
       setMsgLote(`${ids.length} tarefa${ids.length !== 1 ? 's' : ''} atualizada${ids.length !== 1 ? 's' : ''}.`)
       setSelecionadas(new Set())
-      setLoteResp('')
+      setLoteMembro(null)
       setLotePrio('')
       setShowLoteMenu(false)
       await carregar()
@@ -295,12 +358,21 @@ export default function TarefasPage() {
                         <label className="text-xs text-brand-500 block mb-1 flex items-center gap-1">
                           <Users size={11} /> Novo responsável
                         </label>
-                        <input
+                        <select
                           className="input text-sm"
-                          placeholder="Nome do responsável"
-                          value={loteResp}
-                          onChange={e => setLoteResp(e.target.value)}
-                        />
+                          value={loteMembro?.funcionario_id ?? ''}
+                          onChange={e => {
+                            const m = equipe.find(x => x.funcionario_id === e.target.value)
+                            setLoteMembro(m ?? null)
+                          }}
+                        >
+                          <option value="">Manter atual</option>
+                          {equipe.map(m => (
+                            <option key={m.funcionario_id} value={m.funcionario_id}>
+                              {m.nome}{m.setor ? ` (${m.setor})` : ''}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <div>
                         <label className="text-xs text-brand-500 block mb-1 flex items-center gap-1">
@@ -385,7 +457,18 @@ export default function TarefasPage() {
               </div>
               <div>
                 <label className="input-label">Responsável</label>
-                <input className="input" placeholder="Nome do responsável" value={form.responsavel} onChange={(e) => setForm({ ...form, responsavel: e.target.value })} />
+                <select
+                  className="input"
+                  value={equipe.find(m => m.nome === form.responsavel)?.funcionario_id ?? ''}
+                  onChange={(e) => selecionarMembroForm(e.target.value)}
+                >
+                  <option value="">Sem responsável</option>
+                  {equipe.map(m => (
+                    <option key={m.funcionario_id} value={m.funcionario_id}>
+                      {m.nome}{m.setor ? ` (${m.setor})` : ''}{!m.perfil_id ? ' ·' : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="input-label">Prioridade</label>
