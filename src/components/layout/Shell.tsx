@@ -6,10 +6,11 @@ import { usePathname } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import BroadcastNoticeModal from '@/components/admin/BroadcastNoticeModal'
 import SmartUploadPanel from '@/components/documents/SmartUploadPanel'
+import NotificacoesPanel from '@/components/layout/NotificacoesPanel'
 import type { PermissoesModulos, RoleUsuario } from '@/types/database.types'
 import {
   LayoutDashboard, CheckSquare, Users, FileText, BarChart2,
-  Repeat, Truck, Lock, Settings, Bell, ChevronLeft, ChevronRight,
+  Repeat, Truck, Lock, Settings, ChevronLeft, ChevronRight,
   Menu, X, Building2, Scale, FileSignature, CalendarCheck, Paperclip,
   Landmark, UserCheck,
 } from 'lucide-react'
@@ -259,10 +260,7 @@ export default function Shell({ children, userEmail, userInitials = 'U' }: Shell
           </button>
 
           {/* Notificações */}
-          <button className="relative p-2 rounded-lg text-brand-500 hover:bg-brand-100 hover:text-brand-900 transition-colors">
-            <Bell size={20} />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-accent-500" />
-          </button>
+          <NotificacoesPanel />
 
           {/* Avatar */}
           <div className="w-8 h-8 rounded-full bg-brand-900 flex items-center justify-center text-xs font-bold text-white">

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { Loader2, Save, X, Paperclip } from 'lucide-react'
 import type { Setor, Prioridade, StatusTarefa } from '@/types/database.types'
 import { supabase } from '@/lib/supabase'
+import { criarNotificacao } from '@/services/notificacoes'
 
 interface TarefaPayload {
   titulo: string
@@ -12,8 +13,15 @@ interface TarefaPayload {
   prioridade: Prioridade
   prazo: string | null
   cliente_id: string | null
-  responsavel: string | null
+  responsavel: string | null    // texto legado — mantido para compatibilidade
+  atribuido_para: string | null // uuid → perfis_usuarios.id
   status: StatusTarefa
+}
+
+interface UsuarioOpcao {
+  id: string
+  nome: string
+  setor: string | null
 }
 
 interface Props {
@@ -22,26 +30,45 @@ interface Props {
   onCancelar: () => void
 }
 
-const SETORES: Setor[] = ['Legalização', 'Fiscal', 'RH', 'Office Boy', 'Gerencial', 'Administrativo']
+const SETORES: Setor[] = ['Legalização', 'Fiscal', 'Pessoal', 'Office Boy', 'Gerencial', 'Administrativo']
 const PRIORIDADES: Prioridade[] = ['Baixa', 'Média', 'Alta', 'Urgente']
 const STATUS_LIST: StatusTarefa[] = ['Pendente', 'Em andamento', 'Aguardando', 'Concluída', 'Cancelada']
 
 export default function TarefaForm({ inicial, onSalvo, onCancelar }: Props) {
   const [form, setForm] = useState<TarefaPayload>({
     titulo: '', descricao: null, setor: null, prioridade: 'Média',
-    prazo: null, cliente_id: null, responsavel: null, status: 'Pendente',
+    prazo: null, cliente_id: null, responsavel: null, atribuido_para: null, status: 'Pendente',
     ...inicial,
   })
-  const [clientes, setClientes] = useState<Array<{ id: string; nome: string }>>([])
-  const [saving, setSaving] = useState(false)
-  const [erro, setErro] = useState<string | null>(null)
+  const [clientes, setClientes]   = useState<Array<{ id: string; nome: string }>>([])
+  const [usuarios, setUsuarios]   = useState<UsuarioOpcao[]>([])
+  const [saving, setSaving]       = useState(false)
+  const [erro, setErro]           = useState<string | null>(null)
   const [anexoNome, setAnexoNome] = useState<string | null>(null)
+  const [meuId, setMeuId]         = useState<string | null>(null)
+  const [meuNome, setMeuNome]     = useState<string>('')
 
   useEffect(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(supabase.from('clientes') as any).select('id, nome').order('nome').then(({ data }: { data: Array<{ id: string; nome: string }> | null }) => {
-      setClientes(data ?? [])
-    })
+    async function carregar() {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (user) setMeuId(user.id)
+
+      const [{ data: cls }, { data: perfis }] = await Promise.all([
+        (supabase.from('clientes') as any).select('id, nome').order('nome'),
+        (supabase.from('perfis_usuarios') as any)
+          .select('id, nome, setor')
+          .eq('ativo', true)
+          .order('nome'),
+      ])
+      setClientes((cls ?? []) as Array<{ id: string; nome: string }>)
+      const lista = (perfis ?? []) as UsuarioOpcao[]
+      setUsuarios(lista)
+      if (user) {
+        const eu = lista.find(u => u.id === user.id)
+        if (eu) setMeuNome(eu.nome)
+      }
+    }
+    carregar()
   }, [])
 
   const set = (k: keyof TarefaPayload, v: unknown) => setForm((f) => ({ ...f, [k]: v || null }))
@@ -49,13 +76,47 @@ export default function TarefaForm({ inicial, onSalvo, onCancelar }: Props) {
   async function salvar() {
     if (!form.titulo.trim()) { setErro('Título obrigatório.'); return }
     setSaving(true); setErro(null)
+
+    const anteriorAtribuido = inicial?.atribuido_para ?? null
+    const novoAtribuido     = form.atribuido_para ?? null
+
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const payload = {
+        titulo:        form.titulo.trim(),
+        descricao:     form.descricao,
+        setor:         form.setor,
+        prioridade:    form.prioridade,
+        prazo:         form.prazo,
+        cliente_id:    form.cliente_id,
+        responsavel:   form.responsavel,
+        atribuido_para: novoAtribuido,
+        status:        form.status,
+        // preenche campos de delegação ao atribuir
+        ...(novoAtribuido && novoAtribuido !== anteriorAtribuido ? {
+          atribuido_por: meuId,
+          atribuido_em:  new Date().toISOString(),
+        } : {}),
+      }
+
       const q = inicial?.id
-        ? (supabase.from('tarefas') as any).update({ ...form, titulo: form.titulo.trim() }).eq('id', inicial.id).select('id').single()
-        : (supabase.from('tarefas') as any).insert({ ...form, titulo: form.titulo.trim() }).select('id').single()
+        ? (supabase.from('tarefas') as any).update(payload).eq('id', inicial.id).select('id').single()
+        : (supabase.from('tarefas') as any).insert(payload).select('id').single()
+
       const { data, error } = await q
       if (error) throw error
+
+      // Notifica o novo responsável se for diferente do criador
+      if (novoAtribuido && novoAtribuido !== anteriorAtribuido && novoAtribuido !== meuId) {
+        await criarNotificacao({
+          destinatario:    novoAtribuido,
+          tipo:            'tarefa_delegada',
+          titulo:          `Nova tarefa delegada: ${form.titulo.trim()}`,
+          corpo:           meuNome ? `Atribuída por ${meuNome}` : undefined,
+          referencia_tipo: 'tarefa',
+          referencia_id:   data.id,
+        })
+      }
+
       onSalvo(data.id)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro ao salvar.')
@@ -63,6 +124,10 @@ export default function TarefaForm({ inicial, onSalvo, onCancelar }: Props) {
       setSaving(false)
     }
   }
+
+  // Agrupa usuários por setor para o <select>
+  const setoresComUsuarios = SETORES.filter(s => usuarios.some(u => u.setor === s))
+  const semSetor           = usuarios.filter(u => !u.setor || !SETORES.includes(u.setor as Setor))
 
   return (
     <div className="space-y-4">
@@ -89,6 +154,34 @@ export default function TarefaForm({ inicial, onSalvo, onCancelar }: Props) {
             {SETORES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
+
+        {/* Responsável — seletor de usuário real */}
+        <div className="sm:col-span-2">
+          <label className="input-label">Responsável (usuário do sistema)</label>
+          <select
+            className="input"
+            value={form.atribuido_para ?? ''}
+            onChange={(e) => set('atribuido_para', e.target.value)}
+          >
+            <option value="">Sem responsável</option>
+            {setoresComUsuarios.map(setor => (
+              <optgroup key={setor} label={setor}>
+                {usuarios.filter(u => u.setor === setor).map(u => (
+                  <option key={u.id} value={u.id}>{u.nome}</option>
+                ))}
+              </optgroup>
+            ))}
+            {semSetor.length > 0 && (
+              <optgroup label="Outros">
+                {semSetor.map(u => (
+                  <option key={u.id} value={u.id}>{u.nome}</option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+          <p className="text-xs text-brand-400 mt-1">O responsável receberá uma notificação no dashboard.</p>
+        </div>
+
         <div>
           <label className="input-label">Prioridade</label>
           <select className="input" value={form.prioridade} onChange={(e) => setForm((f) => ({ ...f, prioridade: e.target.value as Prioridade }))}>
@@ -105,10 +198,6 @@ export default function TarefaForm({ inicial, onSalvo, onCancelar }: Props) {
           <label className="input-label">Data de Vencimento</label>
           <input type="date" className="input" value={form.prazo ?? ''} onChange={(e) => set('prazo', e.target.value)} />
         </div>
-        <div>
-          <label className="input-label">Responsável</label>
-          <input className="input" placeholder="Nome do responsável" value={form.responsavel ?? ''} onChange={(e) => set('responsavel', e.target.value)} />
-        </div>
         <div className="sm:col-span-2">
           <label className="input-label">Anexo (Storage privado)</label>
           <label className="flex items-center gap-2 cursor-pointer input text-brand-500 hover:text-brand-700">
@@ -121,7 +210,7 @@ export default function TarefaForm({ inicial, onSalvo, onCancelar }: Props) {
               onChange={(e) => setAnexoNome(e.target.files?.[0]?.name ?? null)}
             />
           </label>
-          <p className="text-xs text-brand-400 mt-1">PDF, JPG, PNG ou WEBP — máx. 20 MB. Upload salvo em bucket privado.</p>
+          <p className="text-xs text-brand-400 mt-1">PDF, JPG, PNG ou WEBP — máx. 20 MB.</p>
         </div>
       </div>
 

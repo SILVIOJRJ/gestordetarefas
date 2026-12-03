@@ -134,8 +134,45 @@ export interface Tarefa {
   status: StatusTarefa;
   descricao: string | null;
   cliente_id: string | null; // uuid → clientes.id
+  atribuido_para: string | null; // uuid → perfis_usuarios.id
+  atribuido_por: string | null;  // uuid → perfis_usuarios.id
+  atribuido_em: string | null;   // timestamptz
+  privado: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface TarefaComentario {
+  id: string;
+  tarefa_id: string;
+  autor_id: string | null;
+  autor_nome: string;
+  corpo: string;
+  criado_em: string;
+}
+
+export interface TarefaAndamento {
+  id: string;
+  tarefa_id: string;
+  autor_id: string | null;
+  autor_nome: string;
+  descricao: string;
+  status_novo: string | null;
+  percentual: number | null;
+  criado_em: string;
+}
+
+export interface AdminCompromisso {
+  id: string;
+  titulo: string;
+  descricao: string | null;
+  data_inicio: string;
+  data_fim: string | null;
+  dia_todo: boolean;
+  tipo: string;
+  cor: string | null;
+  criado_por: string | null;
+  criado_em: string;
 }
 
 export interface TaskEvento {

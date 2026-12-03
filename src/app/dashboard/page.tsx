@@ -6,9 +6,10 @@ import { supabase } from '@/lib/supabase'
 import {
   CheckSquare, AlertTriangle, Clock, CheckCircle2, Users, FileText,
   Repeat, Lock, TrendingUp, ArrowRightLeft, BarChart2, Activity,
-  MessageSquare, Plus, X, Send, Loader2, Star, Award,
+  MessageSquare, Plus, X, Send, Loader2, Star, Award, UserCheck,
 } from 'lucide-react'
 import type { Setor, TaskEvento } from '@/types/database.types'
+import Link from 'next/link'
 import SmartCalendarWidget from '@/components/dashboard/SmartCalendarWidget'
 import type { CalendarEvent } from '@/components/dashboard/SmartCalendarWidget'
 import AnalyticsCharts, { montarStatusData, montarRegimeData } from '@/components/dashboard/AnalyticsCharts'
@@ -100,6 +101,9 @@ export default function DashboardPage() {
   const [salvandoRecado, setSalvandoRecado] = useState(false)
   const [userId, setUserId]               = useState('')
 
+  // Tarefas delegadas ao usuário logado
+  const [tarefasDelegadas, setTarefasDelegadas] = useState<Array<{ id: string; titulo: string; status: string; prioridade: string; prazo: string | null; setor: string | null }>>([])
+
   useEffect(() => {
     async function carregarRecados() {
       const hoje = new Date().toISOString()
@@ -167,6 +171,15 @@ export default function DashboardPage() {
       // Carrega recados e devolutiva para todos
       carregarRecados()
       carregarDevolutiva()
+
+      // Tarefas delegadas a este usuário
+      const { data: delegadas } = await (supabase.from('tarefas') as any)
+        .select('id, titulo, status, prioridade, prazo, setor')
+        .eq('atribuido_para', user.id)
+        .not('status', 'in', '("Concluída","Cancelada")')
+        .order('prazo', { ascending: true })
+        .limit(10)
+      setTarefasDelegadas((delegadas ?? []) as TarefaDelegada[])
 
       if (p?.role !== 'admin') return
       setIsAdmin(true)
@@ -335,6 +348,53 @@ export default function DashboardPage() {
             </div>
           ))}
         </div>
+
+        {/* Tarefas delegadas ao usuário logado */}
+        {tarefasDelegadas.length > 0 && (
+          <div className="card space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <UserCheck size={16} className="text-indigo-500" />
+                <h2 className="text-sm font-semibold text-brand-700">Minhas tarefas delegadas</h2>
+                <span className="text-xs bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-full font-semibold">
+                  {tarefasDelegadas.length}
+                </span>
+              </div>
+              <Link href="/tarefas" className="text-xs text-accent-600 hover:underline">Ver todas →</Link>
+            </div>
+            <div className="space-y-2">
+              {tarefasDelegadas.map(t => {
+                const atrasada = t.prazo && t.prazo < new Date().toISOString().split('T')[0]
+                return (
+                  <div key={t.id} className="flex items-center gap-3 p-2.5 rounded-xl border border-brand-100 hover:bg-brand-50 transition">
+                    <div className={`w-1.5 h-8 rounded-full shrink-0 ${
+                      t.prioridade === 'Urgente' ? 'bg-red-500' :
+                      t.prioridade === 'Alta'    ? 'bg-orange-400' :
+                      t.prioridade === 'Média'   ? 'bg-yellow-400' : 'bg-brand-200'
+                    }`} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-brand-900 truncate">{t.titulo}</p>
+                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                        {t.setor && <span className="text-[10px] text-brand-400">{t.setor}</span>}
+                        {t.prazo && (
+                          <span className={`text-[10px] font-medium ${atrasada ? 'text-red-600' : 'text-brand-400'}`}>
+                            {atrasada ? '⚠ ' : ''}
+                            {new Date(t.prazo + 'T00:00:00').toLocaleDateString('pt-BR')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium whitespace-nowrap ${
+                      t.status === 'Em andamento' ? 'bg-blue-100 text-blue-700' :
+                      t.status === 'Aguardando'   ? 'bg-yellow-100 text-yellow-700' :
+                      'bg-brand-100 text-brand-600'
+                    }`}>{t.status}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Painel admin */}
         {isAdmin && (
