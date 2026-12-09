@@ -64,7 +64,19 @@ function fmtAcesso(ts: string | null | undefined): string {
   }
 }
 
-export default function Shell({ children, userEmail, userInitials = 'U' }: ShellProps) {
+// Sessões antigas do cliente anterior ficavam em localStorage e eram
+// reaproveitadas sozinhas. Hoje a sessão vive em cookie: limpa o legado.
+function limparSessoesLegadas(): void {
+  try {
+    Object.keys(window.localStorage)
+      .filter(k => k.startsWith('sb-') && k.endsWith('-auth-token'))
+      .forEach(k => window.localStorage.removeItem(k))
+  } catch {
+    // localStorage indisponível (modo privado) — nada a limpar
+  }
+}
+
+export default function Shell({ children, userEmail, userInitials = '' }: ShellProps) {
   const pathname = usePathname()
   const router   = useRouter()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -100,18 +112,34 @@ export default function Shell({ children, userEmail, userInitials = 'U' }: Shell
   useEffect(() => {
     async function init() {
       try {
+      limparSessoesLegadas()
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
+      if (!user) {
+        // Sem sessão válida: nunca exibir a interface interna
+        window.location.href = '/login'
+        return
+      }
       setUserId(user.id)
+      setInitials((user.email ?? '?').charAt(0).toUpperCase())
       // Auth email é sempre a fonte correta — nunca usar o email da tabela de perfil
       setEmail(user.email ?? '')
 
-      const { data: p } = await (supabase.from('perfis_usuarios') as any)
+      const { data: p, error: perfilErr } = await (supabase.from('perfis_usuarios') as any)
         .select('role, permissoes_modulos, nome, ultimo_acesso, avatar_url, setor')
         .eq('id', user.id)
-        .single()
+        .maybeSingle()
+      if (perfilErr) {
+        // Falha de rede/consulta: não derruba a sessão, apenas não carrega o menu
+        console.error('[Shell] perfil:', perfilErr.message)
+        return
+      }
 
-      if (!p) return
+      if (!p) {
+        // Conta sem perfil cadastrado: não tem acesso à área interna
+        await supabase.auth.signOut()
+        window.location.href = '/login'
+        return
+      }
       setRole(p.role as RoleUsuario)
       setPermissoes(p.permissoes_modulos ?? null)
       setUltimoAcesso(p.ultimo_acesso ?? null)

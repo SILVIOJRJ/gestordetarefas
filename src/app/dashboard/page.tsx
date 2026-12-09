@@ -418,7 +418,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <Shell userInitials="A" userEmail="admin@nascente.com.br">
+    <Shell>
       <div className="max-w-6xl mx-auto space-y-6">
 
         {/* Cabeçalho */}
