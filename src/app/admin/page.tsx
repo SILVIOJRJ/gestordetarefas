@@ -1,17 +1,18 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Shell from '@/components/layout/Shell'
 import { supabase } from '@/lib/supabase'
 import type {
   PerfilUsuario, AcessoLog, RoleUsuario, PermissoesModulos, Funcionario,
 } from '@/types/database.types'
-import { PERMISSOES_DEFAULT as PERM_DEFAULT } from '@/types/database.types'
+import { permissoesEfetivas } from '@/lib/rbac'
+import { cruzarEquipeComUsuarios, enviarAcessoEquipe } from '@/services/equipe'
 import {
   Shield, Users, UserCog, ClipboardList, Settings, Search, RefreshCw,
   ChevronDown, ChevronUp, Clock, Plus, Save, X, Pencil, Trash2,
-  Building2, Lock, FileSignature, Activity,
+  Building2, Lock, FileSignature, Activity, Send, KeyRound, Ban,
 } from 'lucide-react'
 
 // ─── Módulos de permissão ─────────────────────────────────────
@@ -150,14 +151,33 @@ export default function AdminPage() {
   const [modalEquipe, setModalEquipe] = useState(false)
   const [editEquipe, setEditEquipe] = useState<Partial<Funcionario> | null>(null)
   const [salvandoEquipe, setSalvandoEquipe] = useState(false)
+  const [convidando, setConvidando] = useState<string | null>(null)
+  const [msgEquipe, setMsgEquipe] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+
+  // Cruzamento: cada colaborador ↔ sua conta de login
+  const acessoEquipe = useMemo(() => cruzarEquipeComUsuarios(equipe, usuarios), [equipe, usuarios])
+
+  async function convidarColaborador(f: Funcionario) {
+    setConvidando(f.id)
+    setMsgEquipe(null)
+    try {
+      await enviarAcessoEquipe(f.email)
+      setMsgEquipe({ tipo: 'ok', texto: `Link de acesso enviado para ${f.email}. Ao entrar, ${f.nome} já recebe o papel Equipe.` })
+    } catch (e) {
+      setMsgEquipe({ tipo: 'erro', texto: e instanceof Error ? e.message : 'Falha ao enviar o acesso.' })
+    } finally {
+      setConvidando(null)
+    }
+  }
 
   const carregarEquipe = useCallback(async () => {
     setLoadingEquipe(true)
     try {
       const { data } = await (supabase.from('funcionarios') as any).select('*').order('nome')
       setEquipe((data ?? []) as Funcionario[])
+      await carregarUsuarios()
     } finally { setLoadingEquipe(false) }
-  }, [])
+  }, [carregarUsuarios])
 
   useEffect(() => { if (aba === 'equipe') carregarEquipe() }, [aba, carregarEquipe])
 
@@ -195,7 +215,7 @@ export default function AdminPage() {
   }
 
   async function excluirFuncionario(id: string) {
-    if (!confirm('Excluir este funcionário?')) return
+    if (!confirm('Excluir este colaborador? Se ele tiver conta no sistema, o login será bloqueado.')) return
     await (supabase.from('funcionarios') as any).delete().eq('id', id)
     setEquipe(prev => prev.filter(f => f.id !== id))
   }
@@ -454,12 +474,12 @@ export default function AdminPage() {
                           <p className="text-xs font-semibold text-brand-600 mb-2">Módulos acessíveis</p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {MODULOS.map(({ key, label, desc }) => {
-                              const perm = u.permissoes_modulos ?? PERM_DEFAULT
+                              const perm = permissoesEfetivas(u.permissoes_modulos)
                               const ativo = perm[key] ?? false
                               return (
                                 <button
                                   key={key}
-                                  onClick={() => salvarPermissoes(u.id, { ...(u.permissoes_modulos ?? PERM_DEFAULT), [key]: !ativo })}
+                                  onClick={() => salvarPermissoes(u.id, { ...permissoesEfetivas(u.permissoes_modulos), [key]: !ativo })}
                                   disabled={salvandoPerm}
                                   className={`flex items-start gap-2 text-left p-2 rounded-lg border transition ${
                                     ativo ? 'bg-white border-accent-300' : 'bg-brand-100 border-brand-200 opacity-60'
@@ -520,6 +540,12 @@ export default function AdminPage() {
                 </div>
               </div>
 
+              {msgEquipe && (
+                <div className={`mx-4 mt-3 text-xs rounded-lg px-3 py-2 ${msgEquipe.tipo === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                  {msgEquipe.texto}
+                </div>
+              )}
+
               {loadingEquipe ? (
                 <div className="py-10 text-center text-brand-300 text-sm">Carregando…</div>
               ) : equipe.length === 0 ? (
@@ -534,7 +560,45 @@ export default function AdminPage() {
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-brand-800 truncate">{f.nome}</p>
                         <p className="text-xs text-brand-400 truncate">{f.email}</p>
+                        {(() => {
+                          const acesso = acessoEquipe.get(f.id)
+                          if (!acesso || acesso.status === 'sem_conta') {
+                            return (
+                              <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-600">
+                                <KeyRound size={11} /> Sem acesso ao sistema
+                              </p>
+                            )
+                          }
+                          if (acesso.status === 'bloqueado') {
+                            return (
+                              <p className="mt-1 flex items-center gap-1 text-[11px] text-rose-500">
+                                <Ban size={11} /> Login bloqueado
+                              </p>
+                            )
+                          }
+                          return (
+                            <p className="mt-1 flex items-center gap-1 text-[11px] text-emerald-600">
+                              <Clock size={11} />
+                              {acesso.perfil?.ultimo_acesso
+                                ? `Último acesso: ${new Date(acesso.perfil.ultimo_acesso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+                                : 'Conta criada — ainda não acessou'}
+                              {acesso.perfil && acesso.perfil.role !== 'funcionario' && acesso.perfil.role !== 'admin' && (
+                                <span className="ml-1 text-amber-600">· papel atual: {ROLE_CONFIG[acesso.perfil.role]?.label ?? acesso.perfil.role}</span>
+                              )}
+                            </p>
+                          )
+                        })()}
                       </div>
+                      {f.ativo && acessoEquipe.get(f.id)?.status === 'sem_conta' && (
+                        <button
+                          onClick={() => convidarColaborador(f)}
+                          disabled={convidando === f.id}
+                          className="flex items-center gap-1 text-[11px] font-medium text-accent-700 bg-accent-50 hover:bg-accent-100 px-2.5 py-1 rounded-lg transition disabled:opacity-50 shrink-0"
+                          title="Envia por e-mail um link para o colaborador entrar no sistema"
+                        >
+                          <Send size={11} /> {convidando === f.id ? 'Enviando…' : 'Enviar acesso'}
+                        </button>
+                      )}
                       <div className="hidden sm:flex items-center gap-2 shrink-0">
                         {f.setor && (
                           <span className="text-[10px] bg-brand-50 text-brand-600 px-2 py-0.5 rounded-full">{f.setor}</span>

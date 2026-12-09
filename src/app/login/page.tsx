@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Lock, Mail, Eye, EyeOff, Loader2, Zap } from 'lucide-react'
 
@@ -14,6 +14,35 @@ export default function LoginPage() {
   const [loading, setLoading]     = useState(false)
   const [error, setError]         = useState<string | null>(null)
   const [success, setSuccess]     = useState<string | null>(null)
+
+  // Link de acesso enviado pelo admin (fluxo implícito: tokens na #hash).
+  // Grava a sessão em cookie e deixa o middleware levar à área do papel.
+  useEffect(() => {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    const accessToken  = hash.get('access_token')
+    const refreshToken = hash.get('refresh_token')
+    const erroLink     = hash.get('error_description')
+
+    if (erroLink) {
+      setError(erroLink.includes('expired') ? 'Link expirado. Peça um novo acesso ao administrador.' : erroLink)
+      window.history.replaceState(null, '', window.location.pathname)
+      return
+    }
+    if (!accessToken || !refreshToken) return
+
+    setLoading(true)
+    supabase.auth
+      .setSession({ access_token: accessToken, refresh_token: refreshToken })
+      .then(({ error: err }) => {
+        window.history.replaceState(null, '', window.location.pathname)
+        if (err) {
+          setError('Não foi possível validar o link de acesso. Tente novamente.')
+          setLoading(false)
+          return
+        }
+        window.location.href = '/'
+      })
+  }, [])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()

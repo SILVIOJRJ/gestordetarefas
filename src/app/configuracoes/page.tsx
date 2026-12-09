@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import Shell from '@/components/layout/Shell'
 import { supabase } from '@/lib/supabase'
 import type { PerfilUsuario, AcessoLog, RoleUsuario, PermissoesModulos } from '@/types/database.types'
-import { PERMISSOES_DEFAULT as PERM_DEFAULT } from '@/types/database.types'
+import { permissoesEfetivas } from '@/lib/rbac'
 import { Settings, Users, Shield, ClipboardList, Search, RefreshCw, ChevronDown, ChevronUp, Clock } from 'lucide-react'
 
 // ─── Config de módulos ────────────────────────────────────────
@@ -275,13 +275,13 @@ export default function ConfiguracoesPage() {
                           <p className="text-xs font-semibold text-brand-600 mb-2">Módulos acessíveis</p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {MODULOS.map(({ key, label, desc }) => {
-                              const perm = u.permissoes_modulos ?? PERM_DEFAULT
+                              const perm = permissoesEfetivas(u.permissoes_modulos)
                               const ativo = perm[key] ?? false
                               return (
                                 <button
                                   key={key}
                                   onClick={() => {
-                                    const novo = { ...(u.permissoes_modulos ?? PERM_DEFAULT), [key]: !ativo }
+                                    const novo = { ...permissoesEfetivas(u.permissoes_modulos), [key]: !ativo }
                                     salvarPermissoes(u.id, novo)
                                   }}
                                   disabled={salvandoPerm}

@@ -1,3 +1,4 @@
+import { PERMISSOES_DEFAULT } from '@/types/database.types'
 import type { PermissoesModulos, RoleUsuario } from '@/types/database.types'
 
 // ─── Regras de acesso por rota (fonte única: middleware + Shell) ──────────
@@ -35,6 +36,11 @@ const ROTAS_CLIENTE: Readonly<Record<'gestor_cliente' | 'colaborador_cliente', r
 }
 
 const PAPEIS_VALIDOS: readonly RoleUsuario[] = ['admin', 'funcionario', 'gestor_cliente', 'colaborador_cliente']
+
+/** Permissões efetivas: padrão + o que estiver salvo no perfil. */
+export function permissoesEfetivas(salvas: Partial<PermissoesModulos> | null | undefined): PermissoesModulos {
+  return { ...PERMISSOES_DEFAULT, ...(salvas ?? {}) }
+}
 
 export function isPapelValido(role: string | null | undefined): role is RoleUsuario {
   return PAPEIS_VALIDOS.some((p) => p === role)
@@ -86,7 +92,8 @@ export function podeAcessar(
     if (ROTAS_ADMIN.some((r) => casaPrefixo(pathname, r))) return false
     const modulo = moduloDaRota(pathname)
     if (!modulo) return true
-    return permissoes?.[modulo] === true
+    // Sem valor salvo → padrão (mesma regra de public.tem_modulo no banco)
+    return (permissoes?.[modulo] ?? PERMISSOES_DEFAULT[modulo]) === true
   }
 
   return ROTAS_CLIENTE[role].some((r) => casaPrefixo(pathname, r))
