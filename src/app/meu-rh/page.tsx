@@ -70,9 +70,9 @@ export default function MeuRHPage() {
 
         if (!p) { window.location.href = '/login'; return }
 
-        // Redireciona se não for colaborador_cliente
+        // Admin e gestor têm outra área inicial — o middleware decide qual
         if (p.role === 'admin' || p.role === 'gestor_cliente') {
-          window.location.href = '/dashboard'
+          window.location.href = '/'
           return
         }
 

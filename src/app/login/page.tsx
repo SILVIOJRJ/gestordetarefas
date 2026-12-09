@@ -32,7 +32,8 @@ export default function LoginPage() {
       } else {
         const { error: err } = await supabase.auth.signInWithPassword({ email, password })
         if (err) throw err
-        window.location.href = '/dashboard'
+        // O middleware encaminha cada papel para sua área (dashboard, portal ou Meu RH)
+        window.location.href = '/'
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erro ao autenticar.'

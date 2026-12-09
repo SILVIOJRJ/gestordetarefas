@@ -27,6 +27,7 @@ const MODULOS: Array<{ key: keyof PermissoesModulos; label: string; desc: string
 
 const ROLE_CONFIG: Record<RoleUsuario, { label: string; cor: string; desc: string }> = {
   admin:               { label: 'Admin',       cor: 'bg-rose-100 text-rose-800',  desc: 'Acesso total a todos os módulos e clientes' },
+  funcionario:         { label: 'Equipe',      cor: 'bg-emerald-100 text-emerald-800', desc: 'Equipe do escritório — acessa os módulos liberados' },
   gestor_cliente:      { label: 'Gestor',      cor: 'bg-blue-100 text-blue-800',  desc: 'Empresa própria — documentos, obrigações e guias' },
   colaborador_cliente: { label: 'Colaborador', cor: 'bg-gray-100 text-gray-700',  desc: 'Apenas holerites, informes e férias do próprio CPF' },
 }

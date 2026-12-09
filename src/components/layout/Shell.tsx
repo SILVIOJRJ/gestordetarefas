@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase'
 import BroadcastNoticeModal from '@/components/admin/BroadcastNoticeModal'
 import SmartUploadPanel from '@/components/documents/SmartUploadPanel'
 import type { PermissoesModulos, RoleUsuario } from '@/types/database.types'
+import { isStaff, podeAcessar } from '@/lib/rbac'
 import {
   LayoutDashboard, CheckSquare, Users, FileText, BarChart2,
   Repeat, Truck, Lock, Bell, ChevronLeft, ChevronRight,
@@ -14,35 +15,32 @@ import {
   Landmark, UserCheck, ShieldCheck, LogOut, Camera, ChevronDown, BadgeCheck,
 } from 'lucide-react'
 
-// ─── Nav items com gate de módulo ─────────────────────────────
-
-type ModuloGate = keyof PermissoesModulos | null // null = sempre visível para admin
+// ─── Nav items — visibilidade decidida por podeAcessar() (src/lib/rbac.ts) ──
 
 interface NavItem {
   href: string
   label: string
   icon: React.ElementType
-  modulo: ModuloGate
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: '/dashboard',           label: 'Dashboard',       icon: LayoutDashboard, modulo: null },
-  { href: '/tarefas',             label: 'Tarefas',         icon: CheckSquare,     modulo: null },
-  { href: '/clientes',            label: 'Clientes',        icon: Users,           modulo: 'modulo_contabil' },
-  { href: '/controle-mensal',     label: 'Controle Mensal', icon: CalendarCheck,   modulo: 'modulo_contabil' },
-  { href: '/rotinas',             label: 'Rotinas',         icon: Repeat,          modulo: null },
-  { href: '/officeboy',           label: 'Office Boy',      icon: Truck,           modulo: null },
-  { href: '/cofre',               label: 'Cofre de Senhas', icon: Lock,            modulo: null },
-  { href: '/legalizacao',         label: 'Legalização',     icon: FileText,        modulo: 'modulo_societario' },
-  { href: '/gerencial',           label: 'Gerencial',       icon: BarChart2,       modulo: 'modulo_financeiro' },
-  { href: '/parcelamentos',       label: 'Parcelamentos',   icon: Landmark,        modulo: 'modulo_fiscal' },
-  { href: '/inss-pf',             label: 'INSS PF',         icon: UserCheck,       modulo: 'modulo_fiscal' },
-  { href: '/radar-juridico',      label: 'Radar Jurídico',  icon: Scale,           modulo: null },
-  { href: '/certificado-digital', label: 'Cert. Digital',   icon: BadgeCheck,      modulo: 'modulo_societario' },
+  { href: '/dashboard',           label: 'Dashboard',       icon: LayoutDashboard },
+  { href: '/tarefas',             label: 'Tarefas',         icon: CheckSquare },
+  { href: '/clientes',            label: 'Clientes',        icon: Users },
+  { href: '/controle-mensal',     label: 'Controle Mensal', icon: CalendarCheck },
+  { href: '/rotinas',             label: 'Rotinas',         icon: Repeat },
+  { href: '/officeboy',           label: 'Office Boy',      icon: Truck },
+  { href: '/cofre',               label: 'Cofre de Senhas', icon: Lock },
+  { href: '/legalizacao',         label: 'Legalização',     icon: FileText },
+  { href: '/gerencial',           label: 'Gerencial',       icon: BarChart2 },
+  { href: '/parcelamentos',       label: 'Parcelamentos',   icon: Landmark },
+  { href: '/inss-pf',             label: 'INSS PF',         icon: UserCheck },
+  { href: '/radar-juridico',      label: 'Radar Jurídico',  icon: Scale },
+  { href: '/certificado-digital', label: 'Cert. Digital',   icon: BadgeCheck },
 ]
 
-// Itens da bottom nav mobile (sempre visíveis)
-const BOTTOM_NAV: Omit<NavItem, 'modulo'>[] = [
+// Itens da bottom nav mobile
+const BOTTOM_NAV: NavItem[] = [
   { href: '/dashboard', label: 'Início',   icon: LayoutDashboard },
   { href: '/tarefas',   label: 'Tarefas',  icon: CheckSquare },
   { href: '/clientes',  label: 'Clientes', icon: Users },
@@ -171,13 +169,16 @@ export default function Shell({ children, userEmail, userInitials = 'U' }: Shell
     }
   }
 
-  // Filtra nav baseado em role + permissões
-  const navFiltrado = NAV_ITEMS.filter(item => {
-    if (role === 'admin') return true          // admin vê tudo
-    if (!item.modulo) return true              // sem gate = sempre visível
-    if (!permissoes) return false              // sem permissões = esconde
-    return permissoes[item.modulo] === true
-  })
+  // Filtra nav com as mesmas regras do middleware (src/lib/rbac.ts)
+  const navFiltrado = role
+    ? NAV_ITEMS.filter(item => podeAcessar(role, permissoes, item.href))
+    : []
+  const bottomNavFiltrado = role
+    ? BOTTOM_NAV.filter(item => podeAcessar(role, permissoes, item.href))
+    : []
+  const departamentosFiltrados = role
+    ? DEPARTAMENTOS.filter(d => podeAcessar(role, permissoes, `/departamentos/${d.slug}`))
+    : []
 
   return (
     <div className="flex h-screen overflow-hidden bg-brand-100">
@@ -310,6 +311,7 @@ export default function Shell({ children, userEmail, userInitials = 'U' }: Shell
           {!collapsed && <div className="mx-3 my-1 border-t border-brand-800" />}
 
           {/* Departamentos como item de nav com sub-menu */}
+          {isStaff(role) && departamentosFiltrados.length > 0 && (
           <div>
             <button
               onClick={() => setDeptAberto(o => !o)}
@@ -332,7 +334,7 @@ export default function Shell({ children, userEmail, userInitials = 'U' }: Shell
 
             {deptAberto && !collapsed && (
               <div className="mt-0.5 ml-3 pl-3 border-l border-brand-700 space-y-0.5 pb-1">
-                {DEPARTAMENTOS.map(({ slug, label }) => {
+                {departamentosFiltrados.map(({ slug, label }) => {
                   const href = `/departamentos/${slug}`
                   const active = pathname === href
                   return (
@@ -355,6 +357,7 @@ export default function Shell({ children, userEmail, userInitials = 'U' }: Shell
               </div>
             )}
           </div>
+          )}
         </nav>
 
         {/* Botão Administração — só admin */}
@@ -536,7 +539,7 @@ export default function Shell({ children, userEmail, userInitials = 'U' }: Shell
 
       {/* ── Bottom Navigation (mobile) ───────────────────────── */}
       <nav className="fixed bottom-0 inset-x-0 z-20 flex lg:hidden bg-white border-t border-brand-200 h-16">
-        {BOTTOM_NAV.map(({ href, label, icon: Icon }) => {
+        {bottomNavFiltrado.map(({ href, label, icon: Icon }) => {
           const active = pathname.startsWith(href)
           return (
             <Link

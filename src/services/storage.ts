@@ -3,7 +3,10 @@ import type { ReferenciaTipoAnexo } from '@/types/database.types'
 
 // ─── Constantes ───────────────────────────────────────────────
 
-export const BUCKET_PRINCIPAL = 'documentos-empresa'
+export const BUCKET_PRINCIPAL = 'documentos'
+
+/** Bucket antigo — arquivos enviados antes da unificação ainda podem estar nele. */
+export const BUCKET_LEGADO = 'documentos-empresa'
 
 export const TIPOS_PERMITIDOS: Record<string, string> = {
   'application/pdf':                          'PDF',
@@ -74,8 +77,16 @@ export async function obterSignedUrl(
   const { data, error } = await supabase.storage
     .from(bucket)
     .createSignedUrl(caminho, expiresInSeconds)
-  if (error || !data?.signedUrl) throw new Error(`Falha ao gerar URL: ${error?.message}`)
-  return data.signedUrl
+  if (data?.signedUrl) return data.signedUrl
+
+  // Fallback: arquivo antigo que ficou no bucket legado
+  if (bucket === BUCKET_PRINCIPAL) {
+    const legado = await supabase.storage
+      .from(BUCKET_LEGADO)
+      .createSignedUrl(caminho, expiresInSeconds)
+    if (legado.data?.signedUrl) return legado.data.signedUrl
+  }
+  throw new Error(`Falha ao gerar URL: ${error?.message}`)
 }
 
 // ─── Deletar ──────────────────────────────────────────────────
@@ -83,6 +94,10 @@ export async function obterSignedUrl(
 export async function deletarArquivo(bucket: string, caminho: string): Promise<void> {
   const { error } = await supabase.storage.from(bucket).remove([caminho])
   if (error) throw new Error(`Falha ao deletar: ${error.message}`)
+  if (bucket === BUCKET_PRINCIPAL) {
+    // Remove também eventual cópia no bucket legado (ignora erro: pode não existir)
+    await supabase.storage.from(BUCKET_LEGADO).remove([caminho])
+  }
 }
 
 // ─── Salvar metadados na tabela anexos ────────────────────────

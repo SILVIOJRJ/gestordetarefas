@@ -83,7 +83,7 @@ export type Setor =
 
 export type RegimeTributario = 'Simples Nacional' | 'Lucro Presumido' | 'Lucro Real' | 'MEI';
 
-export type RoleUsuario = 'admin' | 'gestor_cliente' | 'colaborador_cliente';
+export type RoleUsuario = 'admin' | 'funcionario' | 'gestor_cliente' | 'colaborador_cliente';
 
 // ─── Tabelas base ─────────────────────────────────────────────
 

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import Shell from '@/components/layout/Shell'
 import { supabase } from '@/lib/supabase'
+import { BUCKET_PRINCIPAL, deletarArquivo, obterSignedUrl } from '@/services/storage'
 import { gerarMinutaHtml, imprimirMinuta } from '@/services/reports'
 import type { ModalidadeContrato, IndiceReajuste, DadosSCP, ClausulaContrato } from '@/services/reports'
 import {
@@ -262,7 +263,7 @@ export default function AdminContratosPage() {
       const ext = file.name.split('.').pop() ?? 'pdf'
       const path = `contratos/${contratoId}/${Date.now()}_${file.name}`
       const { error: upErr } = await supabase.storage
-        .from('documentos-empresa')
+        .from(BUCKET_PRINCIPAL)
         .upload(path, file, { contentType: file.type })
       if (upErr) throw upErr
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -285,15 +286,16 @@ export default function AdminContratosPage() {
   }
 
   async function getSignedUrl(urlStorage: string): Promise<string> {
-    const { data } = await supabase.storage
-      .from('documentos-empresa')
-      .createSignedUrl(urlStorage, 300)
-    return data?.signedUrl ?? '#'
+    try {
+      return await obterSignedUrl(BUCKET_PRINCIPAL, urlStorage, 300)
+    } catch {
+      return '#'
+    }
   }
 
   async function excluirAnexo(contratoId: string, anexoId: string, urlStorage: string) {
     if (!confirm('Excluir este anexo?')) return
-    await supabase.storage.from('documentos-empresa').remove([urlStorage])
+    await deletarArquivo(BUCKET_PRINCIPAL, urlStorage).catch(() => undefined)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (supabase.from('anexos') as any).delete().eq('id', anexoId)
     await carregarAnexos(contratoId)
