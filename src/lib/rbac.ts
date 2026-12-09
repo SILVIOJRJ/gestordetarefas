@@ -34,6 +34,12 @@ const ROTAS_CLIENTE: Readonly<Record<'gestor_cliente' | 'colaborador_cliente', r
   colaborador_cliente: ['/meu-rh', '/perfil'],
 }
 
+const PAPEIS_VALIDOS: readonly RoleUsuario[] = ['admin', 'funcionario', 'gestor_cliente', 'colaborador_cliente']
+
+export function isPapelValido(role: string | null | undefined): role is RoleUsuario {
+  return PAPEIS_VALIDOS.some((p) => p === role)
+}
+
 export function isStaff(role: RoleUsuario | null | undefined): boolean {
   return role === 'admin' || role === 'funcionario'
 }

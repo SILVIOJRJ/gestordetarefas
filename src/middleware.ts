@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import type { Database, PermissoesModulos, RoleUsuario } from '@/types/database.types'
-import { homeDoPapel, isRotaPublica, isStaff, podeAcessar } from '@/lib/rbac'
+import { homeDoPapel, isPapelValido, isRotaPublica, isStaff, podeAcessar } from '@/lib/rbac'
 
 interface PerfilAcesso {
   role: RoleUsuario
@@ -68,7 +68,8 @@ export async function middleware(request: NextRequest) {
     .maybeSingle()
   const perfil = data as PerfilAcesso | null
 
-  if (!perfil || perfil.ativo === false) {
+  // Perfil inexistente, inativo ou com papel desconhecido: sem acesso
+  if (!perfil || perfil.ativo === false || !isPapelValido(perfil.role)) {
     if (isRotaPublica(pathname) || pathname === '/perfil') return response
     if (isApi) return NextResponse.json({ error: 'Perfil inativo ou inexistente' }, { status: 403 })
     return redirecionar('/login')
